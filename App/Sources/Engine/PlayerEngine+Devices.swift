@@ -2,6 +2,7 @@ import Foundation
 import PlayerCore
 
 // 機器: つなぐ・切る・テスト・機器の event。
+// 接続・切断・書込みの失敗・Bluetooth の状態は、つなぐ側（Adapters）が記録する。ここで重ねて書かない。
 extension PlayerEngine {
     // MARK: 操作（どの thread からでも呼べる）
 
@@ -97,7 +98,6 @@ extension PlayerEngine {
         switch event {
         case .bluetoothState(let state):
             bluetoothState = state
-            logger.log("BLUETOOTH_STATE", state)
         case .discovered(let id, let name):
             if let slot = slots[id] {
                 slot.name = name
@@ -106,18 +106,18 @@ extension PlayerEngine {
             }
         case .ready(let id, let name):
             deviceReady(id: id, name: name)
-        case .disconnected(let id, let reason):
-            deviceDisconnected(id: id, reason: reason)
+        case .disconnected(let id, _):
+            deviceDisconnected(id: id)
         case .writeCompleted(let id):
             guard let slot = slots[id],
                   let action = slot.session?.writeCompleted(now: clock.now)
             else { return }
             perform(action, on: slot)
-        case .writeFailed(let id, let reason):
+        case .writeFailed(let id, _):
             metrics.failures += 1
-            guard let slot = slots[id] else { return }
-            logger.log("WRITE_FAILED", "\(slot.name) \(reason)")
-            guard let action = slot.session?.writeFailed(now: clock.now) else { return }
+            guard let slot = slots[id],
+                  let action = slot.session?.writeFailed(now: clock.now)
+            else { return }
             perform(action, on: slot)
         }
     }
@@ -134,7 +134,6 @@ extension PlayerEngine {
             let profile = try prepareSession(of: slot, name: name)
             slot.name = name
             slot.status = .ready
-            logger.log("DEVICE_READY", "\(name) \(profile.id)")
             rememberKnownDevice(KnownDevice(id: id, profileID: profile.id, name: name))
         } catch {
             fail(EngineError(error, fallback: "SESSION_FAILED"))
@@ -168,9 +167,8 @@ extension PlayerEngine {
         }
     }
 
-    private func deviceDisconnected(id: UUID, reason: String?) {
+    private func deviceDisconnected(id: UUID) {
         guard let slot = slots[id] else { return }
-        logger.log("DEVICE_DISCONNECTED", "\(slot.name) \(reason ?? "")")
         slot.session?.reset()
         switch slot.status {
         case .disconnecting:

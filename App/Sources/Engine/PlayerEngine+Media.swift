@@ -137,7 +137,9 @@ extension PlayerEngine {
         case .interruptionEnded(let shouldResume):
             isInterrupted = false
             logger.log("INTERRUPTION_ENDED", "shouldResume=\(shouldResume)")
-            if shouldResume && wantsPlayback {
+            // 再開しないと決まったら、次の中断の終わりにも鳴り出さないようにする。
+            wantsPlayback = wantsPlayback && shouldResume
+            if wantsPlayback {
                 onMain { self.audio.play() }
             }
         case .routeChanged(let name):
