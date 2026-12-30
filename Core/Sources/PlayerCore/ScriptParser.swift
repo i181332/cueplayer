@@ -26,7 +26,9 @@ public enum ScriptParser {
         let (lines, unreadable) = read(data)
         var skipped = unreadable
         guard let first = lines.first else { throw ScriptError.emptyScript }
-        let format = try resolveFormat(id: formatID, columnCount: first.columns.count, in: registry)
+        // 基準の行: 列数がどれかの形式に合う最初のデータ行。無ければ最初のデータ行。
+        let reference = lines.first { registry.detect(columnCount: $0.columns.count) != nil } ?? first
+        let format = try resolveFormat(id: formatID, columnCount: reference.columns.count, in: registry)
 
         var rows: [(line: Int, row: ScriptRow)] = []
         for line in lines {
