@@ -1,22 +1,22 @@
-import PlayerCore
 import SwiftUI
 
+// UI の入口。確認用の1枚の画面。
 struct RootView: View {
-    let launchLogError: String?
+    @ObservedObject var model: PlayerViewModel
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text("CuePlayer")
-                .font(.largeTitle)
-            Text(PlayerCore.version)
-            Text("導入の確認用")
-            if let launchLogError {
-                Text("起動記録の書込みに失敗: \(launchLogError)")
-                    .foregroundStyle(.red)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let error = model.state.lastError {
+                    ErrorBanner(error: error)
+                    Button("エラーを消す") { model.clearError() }
+                }
+                MediaSection(model: model)
+                PlaybackSection(model: model)
+                DeviceSection(model: model)
+                LogSection(lines: model.state.recentLog)
             }
+            .padding()
         }
-        .multilineTextAlignment(.center)
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

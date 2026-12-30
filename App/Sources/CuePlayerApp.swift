@@ -1,44 +1,57 @@
+import Foundation
+import PlayerCore
 import SwiftUI
 
 @main
 struct CuePlayerApp: App {
-    private let launchLogError: String?
+    private let model: PlayerViewModel?
+    private let startupError: EngineError?
 
     init() {
         do {
-            try Self.appendLaunchLog()
-            launchLogError = nil
+            model = try Self.compose()
+            startupError = nil
         } catch {
-            launchLogError = error.localizedDescription
+            model = nil
+            startupError = EngineError(error, fallback: "STARTUP_FAILED")
         }
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView(launchLogError: launchLogError)
+            if let model {
+                RootView(model: model)
+            } else if let startupError {
+                ErrorBanner(error: startupError)
+                    .padding()
+            }
         }
     }
 
-    /// Documents/logs/launch.log に起動日時を1行足す（「ファイル」アプリから見える）。
-    private static func appendLaunchLog() throws {
-        let files = FileManager.default
-        let documents = try files.url(
-            for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let directory = documents.appendingPathComponent("logs", isDirectory: true)
-        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    /// 実物を組み立てて動かし始める。Bluetooth の復元で背景から起動された時も動くよう、画面の表示を待たない。
+    private static func compose() throws -> PlayerViewModel {
+        let catalog = try DeviceCatalog.bundled()
+        let log = FileLog()
+        let queue = DispatchQueue(
+            label: EngineConfig.queueLabel, qos: .userInteractive, attributes: .initiallyInactive)
+        let audio = AVAudioAdapter()
+        let link = BLEDeviceLink(catalog: catalog, callbackQueue: queue, log: log)
+        let engine = PlayerEngine(
+            queue: queue, audio: audio, link: link, clock: SystemClock(), logger: log,
+            settingsStore: JSONSettingsStore(log: log), library: FileLibrary(), catalog: catalog)
 
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = .current
-        let line = Data((formatter.string(from: Date()) + "\n").utf8)
-
-        let log = directory.appendingPathComponent("launch.log")
-        if files.fileExists(atPath: log.path) {
-            let handle = try FileHandle(forWritingTo: log)
-            try handle.seekToEnd()
-            try handle.write(contentsOf: line)
-            try handle.close()
-        } else {
-            try line.write(to: log)
+        engine.rememberDevice = { id, name in
+            link.remember(id: id, name: name)
         }
+        audio.onRemoteCommand = { [weak engine] shouldPlay in
+            if shouldPlay {
+                engine?.play()
+            } else {
+                engine?.pause()
+            }
+        }
+        let model = PlayerViewModel(engine: engine)
+        engine.start()
+        return model
     }
 }
