@@ -1,0 +1,41 @@
+# XcodeGen の定義。CuePlayer.xcodeproj と Generated/ は生成物（commit しない）。
+name: CuePlayer
+options:
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  PlayerCore:
+    path: ../Core
+targets:
+  CuePlayer:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: PlayerCore
+        product: PlayerCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hhll.cueplayer
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: CuePlayer
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - audio
+          - bluetooth-central
+        NSBluetoothAlwaysUsageDescription: 機器を動かすために Bluetooth を使います。
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+schemes:
+  CuePlayer:
+    build:
+      targets:
+        CuePlayer: all

@@ -1,0 +1,37 @@
+# 公開しない物（決定 2026-12-31）
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.aac
+*.mp4
+*.mov
+*.zip
+*.ipa
+*.png
+*.jpg
+*.jpeg
+albums.json
+playlists.json
+logs/
+local/
+*.mobileprovision
+*.p12
+*.cer
+.env
+
+# 利用者の CSV は入れない。作り物の試験データだけを通す
+*.csv
+!Core/Tests/**/Fixtures/*.csv
+
+# ビルドの生成物
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+Payload/
+.swiftpm/
+.DS_Store
+
+# XcodeGen が生成する物
+App/Generated/

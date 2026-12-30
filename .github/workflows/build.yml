@@ -1,0 +1,59 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-test:
+    runs-on: ubuntu-latest
+    container: swift:6.3-noble
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: swift test --package-path Core
+
+  ios-ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: App
+        run: |
+          xcodegen generate
+          xcodebuild -list -project CuePlayer.xcodeproj
+      - name: Build (unsigned)
+        working-directory: App
+        run: |
+          xcodebuild build \
+            -project CuePlayer.xcodeproj \
+            -scheme CuePlayer \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+      - name: Package ipa
+        working-directory: App/build
+        run: |
+          mkdir -p Payload
+          cp -R Build/Products/Release-iphoneos/CuePlayer.app Payload/
+          zip -qry CuePlayer-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CuePlayer-unsigned
+          path: App/build/CuePlayer-unsigned.ipa
+          if-no-files-found: error
