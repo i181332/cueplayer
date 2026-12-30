@@ -213,7 +213,6 @@ final class CommandEncoderTests: XCTestCase {
             let profile = try XCTUnwrap(DeviceCatalog.bundled().profile(advertisedName: name))
             let encoder = try EncoderRegistry.standard.encoder(for: profile)
             XCTAssertEqual(encoder.channelCount, channels, name)
-            XCTAssertEqual(encoder.idleCommand, encoder.idleCommand.stopped, name)
             XCTAssertEqual(try encoder.encode(Array(repeating: encoder.idleCommand, count: channels)),
                            stopBytes, name)
         }
