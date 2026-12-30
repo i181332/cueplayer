@@ -3,7 +3,7 @@
 - 無し。**利用者の指示で中断中（2026-12-31。PC 版の改良を先に進める）。**
 ## 停止点
 - 核（PlayerCore）と試作アプリ（Adapters / Engine / UI）は main に取り込み、push 済み。**一度も compile・試験していない**（GitHub Actions が障害で順番待ちのままだった）。
-- 再開の最初の一手: `gh run list` で最新の run の結果を見る → compile と試験の失敗を直す → 試作の独立レビュー（依頼済み。結果は親の会話にだけある。無ければ出し直す）の指摘を直す → 未署名の ipa を利用者が Sideloadly で iPhone に入れる（第0段の関門）。
+- 再開の最初の一手: `gh run list` で最新の run の結果を見る → compile と試験の失敗を直す → 試作の独立レビューの指摘を直す（控え: local/review-app-prototype.md。公開しない。優先順つき） → 未署名の ipa を利用者が Sideloadly で iPhone に入れる（第0段の関門）。
 - レビュー前から分かっている課題: 接続失敗が続く時に間を置かず繰り返す／`SERVICE_NOT_FOUND`・`PROFILE_NOT_FOUND` の後も画面が「再接続中」／`AppSettings` に項目を足すと古い設定が既定値に戻る／強制終了時は停止を送れない（切断で機器が自分で止まるかを実機で確認）／`build.yml` に `needs: core-test` と `concurrency` が無い。
 - 関門の合格: サインインが通る／開発者モードが出る／7日の自動更新が動く。落ちたら利用者が「年 99 USD」か「中止」を決める。
 - 戻し方: GitHub の repo `cueplayer`（public）とフォルダを消せば元に戻る（削除は利用者の承認を取る）。
