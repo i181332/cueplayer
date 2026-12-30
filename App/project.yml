@@ -18,13 +18,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hhll.cueplayer
         TARGETED_DEVICE_FAMILY: "1"
-        SWIFT_VERSION: "6.0"
+        SWIFT_VERSION: "5.0"
     info:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: CuePlayer
-        CFBundleShortVersionString: "0.0.1"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "2"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
