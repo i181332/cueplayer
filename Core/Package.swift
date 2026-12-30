@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "PlayerCore", targets: ["PlayerCore"])
     ],
     targets: [
-        .target(name: "PlayerCore"),
+        .target(name: "PlayerCore", resources: [.process("Resources")]),
         .testTarget(name: "PlayerCoreTests", dependencies: ["PlayerCore"], resources: [.copy("Fixtures")]),
     ]
 )
