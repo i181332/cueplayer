@@ -1,7 +1,7 @@
 # 核（PlayerCore）の仕様
 
 Foundation だけの Swift package。UI・音・Bluetooth に依存しない純粋な判断を置く。Linux でも `swift test` が通ること。
-型はすべて `public`、値型は `Equatable` と `Sendable`。エラーは下の決まったコードで表し、握りつぶさない。
+型はすべて `public`（memberwise の `public init` を持つ）、値型は `Equatable` と `Sendable`（closure を持つ `ScriptFormat` は `Sendable` だけ）。エラーは下の決まったコードで表し、握りつぶさない。
 
 ## 1. 考え方（ずれない・止まらない）
 - 機器へ送る値は、毎回「音の時刻 t の時点で CSV が指す状態」から求める。行を順に送る方式は取らない。遅れても次の周回で正しい状態に戻り、ずれが溜まらない。
@@ -26,7 +26,7 @@ struct ScriptFormat {
 }
 struct ScriptFormatRegistry { static let standard: ScriptFormatRegistry
   init(_ formats: [ScriptFormat]); func format(id: String) -> ScriptFormat?
-  func detect(columnCount: Int) -> ScriptFormat?   // 列数が一致する形式がちょうど1つの時だけ返す
+  func detect(columnCount: Int) -> ScriptFormat?   // 列数が一致する形式がちょうど1つの時だけ返す。registry は渡された配列をそのまま持つ（同じ id が2つあれば2つと数える）
   var all: [ScriptFormat] }
 ```
 standard に入れる形式（形式の追加は、この一覧に1つ足すだけ）:
@@ -42,12 +42,13 @@ enum ScriptError: Error { case emptyScript, unknownFormat, undetectable(columnCo
 enum ScriptParser { static func parse(_ data: Data, formatID: String?, registry: ScriptFormatRegistry = .standard) throws -> ParseReport }
 ```
 規則（実 CSV 42件の事実に合わせる: 整数のみ、BOM あり/なし、CRLF/LF、末尾改行あり/なし、同時刻の重複あり、最初の時刻は 0 と限らない、最後は速さ 0）:
-1. UTF-8 として読む。先頭の BOM は除く。改行は CRLF と LF の両方。空白だけの行は飛ばす（skipped に数えない）。
+0. 判定の順: 有効なデータ行が1つも無い file は、形式の指定に関係なく `emptyScript`（規則4より先）。
+1. UTF-8 として読む（不正な byte は置換文字にして読み進める。その行は数値にならず飛ばされる）。先頭の BOM は除く。改行は CRLF と LF の両方。空白だけの行は飛ばす（skipped に数えない）。
 2. `,` で分け、各列の前後の空白を除く。数値は地域設定に依存しない読み方（`.` が小数点）。
-3. 最初の列が数値でない行は飛ばして skipped に入れる（見出しへの耐性）。
+3. 最初の列が数値でない行、時刻が負・nan・無限大の行は飛ばして skipped に入れる（見出しへの耐性）。skipped の行番号は、空行も数えた file 上の行（1 始まり）。
 4. 形式の決め方: `formatID` が nil なら、最初のデータ行の列数で `detect`。決まらなければ `undetectable`。`formatID` があってもその形式の列数と最初のデータ行の列数が違えば `columnMismatch`（Windows 版は黙って無視・無送信だった。ここでは明示する。呼ぶ側は自動判定へ切り替えられる）。未知の id は `unknownFormat`。
 5. 列数が形式と違う行、値が数値でない行、`decode` が nil の行は飛ばして skipped に入れる。
-6. time の昇順に安定に並べる。同じ時刻の行は、後の行が有効（Windows 版と同じ結果）。
+6. time の昇順に安定に並べる。同じ時刻の行は両方 `rows` に残し、後の行が有効（`ScriptCursor` が最後の行を返す。Windows 版と同じ結果）。
 7. 有効な行が 0 なら `emptyScript`。
 
 ## 5. 時刻から状態へ
@@ -73,10 +74,11 @@ struct DeviceCatalog { init(json: Data) throws; static func bundled() throws -> 
 protocol CommandEncoder: Sendable { func encode(_ commands: [ActuatorCommand]) throws -> [UInt8] }
 struct EncoderRegistry { static let standard: EncoderRegistry; func encoder(for profile: DeviceProfile) throws -> CommandEncoder }
 enum DeviceError: Error { case unknownEncoder(String), missingParam(String), channelMismatch(expected: Int, found: Int), unsupportedCommand, invalidCatalog }
-// コード: UNKNOWN_ENCODER / MISSING_PARAM / CHANNEL_MISMATCH / UNSUPPORTED_COMMAND / INVALID_CATALOG
+// コード: UNKNOWN_ENCODER / MISSING_PARAM / CHANNEL_MISMATCH / UNSUPPORTED_COMMAND / INVALID_CATALOG（`var code: String`）
+// 中身: unknownEncoder は encoder の名前、missingParam は params の鍵（例 "deviceByte"）、channelMismatch の expected は encoder が求める数
 ```
 - 同じ系統の機器の追加は `Resources/devices.json` に1件足すだけ。新しい系統は `CommandEncoder` の file を1つ足して `EncoderRegistry.standard` に登録する。
-- `devices.json`（package の resource）の初期の中身。service は `40ee1111-63ec-4b7f-8ce7-712efd55b90e`、書込み先は `40ee2222-63ec-4b7f-8ce7-712efd55b90e`、keepalive は 5 秒:
+- `devices.json`（package の resource。最上位は `DeviceProfile` の配列）の初期の中身。service は `40ee1111-63ec-4b7f-8ce7-712efd55b90e`、書込み先は `40ee2222-63ec-4b7f-8ce7-712efd55b90e`、keepalive は 5 秒:
   - `vorze-cyclone-sa`: 名前 `CycSA`、1ch、encoder `vorze.rotate.single`、params `deviceByte: 1`
   - `vorze-ufo-sa`: 名前 `UFOSA`、1ch、`vorze.rotate.single`、`deviceByte: 2`
   - `vorze-ufo-tw`: 名前 `UFO-TW` / `UFO-` / `UFO `（末尾に空白）、2ch、`vorze.rotate.dual`、`deviceByte: 5`
@@ -96,7 +98,7 @@ struct WriteGate { init(keepaliveSeconds: Double, writeTimeoutSeconds: Double)
 ```
 - `submit`: 書込み中でなければ、payload が最後に送った物と違う時だけ `write`（書込み中になる）。同じなら `none`。書込み中なら「最新の値」として覚えて `none`（前に覚えた値は捨てる）。
 - `writeCompleted`: 書込み中を解く。覚えた値があり、今送り終えた物と違えば、それを `write`。無ければ `none`。
-- `tick`: 書込み中で `writeTimeoutSeconds` を過ぎていれば `stalled`（1回だけ。呼ぶ側は切断して再接続する）。書込み中でなく、最後の書込みから `keepaliveSeconds` 以上たっていれば、最後に送った物をもう一度 `write`。まだ何も送っていなければ `none`。
+- `tick`: 書込み中で、その `write` を返した時刻から `writeTimeoutSeconds` 以上たっていれば `stalled`（1回だけ。書込み中のまま残り、`reset` で解ける。呼ぶ側は切断して再接続する）。書込み中でなく、最後に `write` を返した時刻から `keepaliveSeconds` 以上たっていれば、最後に送った物をもう一度 `write`。まだ何も送っていなければ `none`。
 - `reset`: 切断時に呼ぶ。すべて忘れる。再接続後の最初の `submit` は必ず `write` になる。
 - 既定値: keepalive 5.0 秒、打ち切り 2.0 秒（Windows 版の設定と同じ）。
 
