@@ -110,6 +110,7 @@ struct WriteGate { init(keepaliveSeconds: Double, writeTimeoutSeconds: Double, m
 - `writeCompleted`: 書込み中の物を「最後に送り終えた物」にし、連続の失敗を 0 に戻し、書込み中を解く。最新の望みがそれと違えば `write`。同じなら `none`。stalled を出した後に来た場合は何も変えず `none`（`reset` まで書込み中のまま）。
 - `writeFailed`: 書込み中を解き、「最後に送り終えた物」を忘れ、連続の失敗を 1 増やす。`maxConsecutiveFailures` に達したら `stalled`（1回だけ。以後は `reset` まで何を呼ばれても `none`）。達していなければ、最新の望みをすぐ `write`（送り直し）。stalled を出した後に来た場合は `none`。
 - `tick`: 書込み中で、その `write` を返した時刻から `writeTimeoutSeconds` 以上（ちょうどを含む）たっていれば `stalled`（1回だけ。書込み中のまま残り、`reset` で解ける。呼ぶ側は切断して再接続する）。書込み中でなく、最後に `write` を返した時刻から `keepaliveSeconds` 以上（ちょうどを含む）たっていて、送り終えた物があれば、**最新の望み**を `write`（送り終えた物と同じ値の送り直しになる。古い値を送ることはない）。それ以外は `none`。
+- 書込み中でない時に来た `writeCompleted` / `writeFailed`（`reset` の後に遅れて届いた通知など）は、何も変えず `none`。
 - `reset`: 切断時に呼ぶ。最新の望みも含めてすべて忘れる。再接続後の最初の `submit` は必ず `write` になる。
 - `isSettled`: 書込み中でなく、最新の望みがあり、それが「最後に送り終えた物」と同じ時だけ true。「停止が機器に届いた」ことを確かめるのに使う。
 
