@@ -1,0 +1,35 @@
+[
+  {
+    "id": "vorze-cyclone-sa",
+    "displayName": "A10 Cyclone SA",
+    "advertisedNames": ["CycSA"],
+    "serviceUUID": "40ee1111-63ec-4b7f-8ce7-712efd55b90e",
+    "writeCharacteristicUUID": "40ee2222-63ec-4b7f-8ce7-712efd55b90e",
+    "channelCount": 1,
+    "encoder": "vorze.rotate.single",
+    "params": { "deviceByte": 1 },
+    "keepaliveSeconds": 5
+  },
+  {
+    "id": "vorze-ufo-sa",
+    "displayName": "UFO SA",
+    "advertisedNames": ["UFOSA"],
+    "serviceUUID": "40ee1111-63ec-4b7f-8ce7-712efd55b90e",
+    "writeCharacteristicUUID": "40ee2222-63ec-4b7f-8ce7-712efd55b90e",
+    "channelCount": 1,
+    "encoder": "vorze.rotate.single",
+    "params": { "deviceByte": 2 },
+    "keepaliveSeconds": 5
+  },
+  {
+    "id": "vorze-ufo-tw",
+    "displayName": "UFO TW",
+    "advertisedNames": ["UFO-TW", "UFO-", "UFO "],
+    "serviceUUID": "40ee1111-63ec-4b7f-8ce7-712efd55b90e",
+    "writeCharacteristicUUID": "40ee2222-63ec-4b7f-8ce7-712efd55b90e",
+    "channelCount": 2,
+    "encoder": "vorze.rotate.dual",
+    "params": { "deviceByte": 5 },
+    "keepaliveSeconds": 5
+  }
+]
