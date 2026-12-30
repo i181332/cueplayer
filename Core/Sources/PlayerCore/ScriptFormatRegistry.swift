@@ -9,10 +9,9 @@ public struct ScriptFormatRegistry: Sendable {
         all.first { $0.id == id }
     }
 
-    // 列数が一致する形式がちょうど 1 つの時だけ返す。
+    // 列数が一致する形式のうち、登録の順で最初の物（順番が優先順位）。
     public func detect(columnCount: Int) -> ScriptFormat? {
-        let matches = all.filter { $0.columnCount == columnCount }
-        return matches.count == 1 ? matches[0] : nil
+        all.first { $0.columnCount == columnCount }
     }
 
     // 形式の追加は、この一覧に 1 つ足す。

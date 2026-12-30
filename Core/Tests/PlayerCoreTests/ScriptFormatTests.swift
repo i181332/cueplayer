@@ -12,10 +12,10 @@ final class ScriptFormatTests: XCTestCase {
         XCTAssertEqual(rotate(0, true).stopped, rotate(0, false))
     }
 
-    // standard は 2 形式だけ。
-    func testStandardContainsExactlyTwoFormats() {
-        XCTAssertEqual(registry.all.count, 2)
-        XCTAssertEqual(Set(registry.all.map { $0.id }), ["A10CycloneSA_UFOSA", "UFO_TW"])
+    // standard は仕様の 2 形式を含む（形式の追加で壊れないよう、件数は見ない）。
+    func testStandardContainsSpecifiedFormats() {
+        let ids = Set(registry.all.map { $0.id })
+        XCTAssertTrue(ids.isSuperset(of: ["A10CycloneSA_UFOSA", "UFO_TW"]), "\(ids)")
     }
 
     // サイクロン形式の属性。
@@ -50,17 +50,35 @@ final class ScriptFormatTests: XCTestCase {
     }
 
     // 一致しない列数は nil。
-    func testDetectUnmatchedColumnCountIsNil() {
+    func testDetectUnmatchedColumnCountIsNil() throws {
+        let cyclone = try XCTUnwrap(registry.format(id: "A10CycloneSA_UFOSA"))
+        let tw = try XCTUnwrap(registry.format(id: "UFO_TW"))
+        let custom = ScriptFormatRegistry([cyclone, tw])
         for count in [0, 1, 2, 4, 6] {
-            XCTAssertNil(registry.detect(columnCount: count), "columnCount \(count)")
+            XCTAssertNil(custom.detect(columnCount: count), "columnCount \(count)")
         }
     }
 
-    // 同じ列数の形式が 2 つある時は決めない。
-    func testDetectAmbiguousColumnCountIsNil() throws {
+    // 作り物の 3 列の形式。
+    private func extraThreeColumnFormat() -> ScriptFormat {
+        ScriptFormat(id: "test_three", displayName: "Test", columnCount: 3,
+                     timeUnit: 1, channelCount: 1, decode: { _ in nil })
+    }
+
+    // 同じ列数の形式があれば、登録の順で最初の物。
+    func testDetectReturnsFirstRegistered() throws {
         let cyclone = try XCTUnwrap(registry.format(id: "A10CycloneSA_UFOSA"))
-        let custom = ScriptFormatRegistry([cyclone, cyclone])
-        XCTAssertNil(custom.detect(columnCount: 3))
+        let extra = extraThreeColumnFormat()
+        XCTAssertEqual(ScriptFormatRegistry([cyclone, extra]).detect(columnCount: 3)?.id, "A10CycloneSA_UFOSA")
+        XCTAssertEqual(ScriptFormatRegistry([extra, cyclone]).detect(columnCount: 3)?.id, "test_three")
+    }
+
+    // standard の後ろに同じ列数の形式を足しても、既存の判定は変わらない。
+    func testAppendingFormatKeepsExistingDetection() {
+        let extended = ScriptFormatRegistry(registry.all + [extraThreeColumnFormat()])
+        XCTAssertEqual(extended.detect(columnCount: 3)?.id, "A10CycloneSA_UFOSA")
+        XCTAssertEqual(extended.detect(columnCount: 5)?.id, "UFO_TW")
+        XCTAssertEqual(extended.format(id: "test_three")?.id, "test_three")
     }
 
     // init に渡した形式だけを持つ。

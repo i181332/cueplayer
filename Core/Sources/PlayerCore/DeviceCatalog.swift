@@ -7,11 +7,27 @@ public struct DeviceCatalog: Equatable, Sendable {
         self.profiles = profiles
     }
 
-    public init(json: Data) throws {
+    // 全件を検査し、1 件でも誤りがあれば invalidCatalog。
+    public init(json: Data, encoders: EncoderRegistry = .standard) throws {
         do {
-            profiles = try JSONDecoder().decode([DeviceProfile].self, from: json)
+            let decoded = try JSONDecoder().decode([DeviceProfile].self, from: json)
+            try Self.validate(decoded, encoders: encoders)
+            profiles = decoded
         } catch {
             throw DeviceError.invalidCatalog
+        }
+    }
+
+    // 誤った定義を残すと、送る時に毎回失敗して停止も送れない。
+    private static func validate(_ profiles: [DeviceProfile], encoders: EncoderRegistry) throws {
+        var ids: Set<String> = []
+        for profile in profiles {
+            let encoder = try encoders.encoder(for: profile)
+            guard profile.channelCount == encoder.channelCount,
+                  profile.keepaliveSeconds > 0,
+                  !profile.advertisedNames.isEmpty,
+                  ids.insert(profile.id).inserted
+            else { throw DeviceError.invalidCatalog }
         }
     }
 

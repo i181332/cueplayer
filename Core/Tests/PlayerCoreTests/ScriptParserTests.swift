@@ -95,7 +95,7 @@ final class ScriptParserTests: XCTestCase {
         assertTimes(report.script, [1.25])
     }
 
-    // 規則3: 見出し行は飛ばして skipped に入れる。自動判定は最初のデータ行で行う。
+    // 規則3: 見出し行は飛ばして skipped に入れる。自動判定は基準の行で行う。
     func testHeaderLineIsSkipped() throws {
         let report = try parse(try fixture("with_header"))
         XCTAssertEqual(report.skippedLines, [1])
@@ -137,7 +137,7 @@ final class ScriptParserTests: XCTestCase {
                     .undetectable(columnCount: 2), code: "UNDETECTABLE_FORMAT")
     }
 
-    // 規則4: 指定した形式と最初のデータ行の列数が違う。
+    // 規則4: 指定した形式と基準の行の列数が違う。
     func testColumnMismatch() throws {
         assertError(try fixture("tw"), formatID: cycloneID,
                     .columnMismatch(expected: 3, found: 5), code: "COLUMN_MISMATCH")
@@ -145,7 +145,7 @@ final class ScriptParserTests: XCTestCase {
                     .columnMismatch(expected: 5, found: 3), code: "COLUMN_MISMATCH")
     }
 
-    // 規則4: 列数の比較は見出しではなく最初のデータ行で行う。
+    // 規則4: 列数の比較は見出しではなく基準の行で行う。
     func testColumnMismatchUsesFirstDataRow() {
         assertError(csv("a,b,c\n10,1,20,0,30\n"), formatID: cycloneID,
                     .columnMismatch(expected: 3, found: 5), code: "COLUMN_MISMATCH")
@@ -246,5 +246,91 @@ final class ScriptParserTests: XCTestCase {
         let report = try parse(csv("125,1,100"))
         assertTimes(report.script, [12.5])
         XCTAssertEqual(report.script.rows.first?.commands, [rotate(100, true)])
+    }
+
+    // 規則4: 数字で始まる 1 列の見出しがあっても、基準の行（3 列）で判定する。
+    func testNumericHeaderIsNotTheReferenceRow() throws {
+        for formatID in [nil, cycloneID] as [String?] {
+            let report = try parse(csv("1\n10,1,20\n20,1,0\n"), formatID)
+            XCTAssertEqual(report.script.formatID, cycloneID)
+            XCTAssertEqual(report.detected, formatID == nil)
+            XCTAssertEqual(report.skippedLines, [1])
+            assertTimes(report.script, [1, 2])
+        }
+    }
+
+    // 規則4: formatID の形式と基準の行の列数が違えば、found は基準の行の列数。
+    func testColumnMismatchFoundIsReferenceRow() {
+        assertError(csv("1\n10,1,20\n20,1,0\n"), formatID: "UFO_TW",
+                    .columnMismatch(expected: 5, found: 3), code: "COLUMN_MISMATCH")
+    }
+
+    // 規則4: 基準の行は registry のどれかの形式に合う行（指定した形式に合う行を探し直さない）。
+    func testReferenceRowMayBelongToAnotherFormat() {
+        assertError(csv("10,1,20,0,30\n20,1,30\n"), formatID: cycloneID,
+                    .columnMismatch(expected: 3, found: 5), code: "COLUMN_MISMATCH")
+    }
+
+    // 規則4: 基準の行は渡した registry で決まる。
+    func testReferenceRowUsesGivenRegistry() throws {
+        let tw = try XCTUnwrap(ScriptFormatRegistry.standard.format(id: "UFO_TW"))
+        let report = try ScriptParser.parse(csv("10,1,20\n20,1,20,0,30\n"), formatID: nil,
+                                            registry: ScriptFormatRegistry([tw]))
+        XCTAssertEqual(report.script.formatID, "UFO_TW")
+        XCTAssertEqual(report.skippedLines, [1])
+        assertTimes(report.script, [2])
+    }
+
+    // 規則4: 基準の行が無ければ、undetectable の列数は最初のデータ行の列数。
+    func testUndetectableReportsFirstDataRow() {
+        assertError(csv("1\n10,1,20,0\n"), formatID: nil,
+                    .undetectable(columnCount: 1), code: "UNDETECTABLE_FORMAT")
+    }
+
+    // 規則4: 基準の行が無ければ、columnMismatch の found は最初のデータ行の列数。
+    func testColumnMismatchWithoutReferenceRow() {
+        assertError(csv("1\n10,1,20,0\n"), formatID: cycloneID,
+                    .columnMismatch(expected: 3, found: 1), code: "COLUMN_MISMATCH")
+    }
+
+    // §3 と規則4: 同じ列数の形式は、登録の順で最初の物で読む。
+    func testParserUsesFirstRegisteredFormat() throws {
+        let cyclone = try XCTUnwrap(ScriptFormatRegistry.standard.format(id: cycloneID))
+        let extra = ScriptFormat(id: "test_three", displayName: "Test", columnCount: 3,
+                                 timeUnit: 1, channelCount: 1, decode: { _ in [.rotate(speed: 1, clockwise: true)] })
+        let data = csv("10,1,20\n")
+        let appended = try ScriptParser.parse(data, formatID: nil, registry: ScriptFormatRegistry([cyclone, extra]))
+        XCTAssertEqual(appended.script.formatID, cycloneID)
+        let prepended = try ScriptParser.parse(data, formatID: nil, registry: ScriptFormatRegistry([extra, cyclone]))
+        XCTAssertEqual(prepended.script.formatID, "test_three")
+        assertTimes(prepended.script, [10])
+    }
+
+    // 規則1: 不正な UTF-8 を含む行だけ飛ばし、他は読む（時刻の列でも値の列でも）。
+    func testInvalidUTF8LineIsSkipped() throws {
+        var bytes = Array("10,1,20\n".utf8)
+        bytes += [0xFF] + Array(",1,30\n".utf8)
+        bytes += Array("20,1,".utf8) + [0xFF] + Array("\n".utf8)
+        bytes += Array("30,1,0\n".utf8)
+        let data = Data(bytes)
+        for input in [data, crlf(data)] {
+            let report = try parse(input)
+            XCTAssertEqual(report.skippedLines, [2, 3])
+            assertTimes(report.script, [1, 3])
+        }
+    }
+
+    // 規則3: 時刻が負・nan・無限大の行は飛ばす。0 は有効。
+    func testNegativeAndNonFiniteTimesAreSkipped() throws {
+        let report = try parse(csv("10,1,20\n-1,1,30\nnan,1,40\ninf,1,50\n-inf,1,60\n-0.5,1,70\n0,1,0\n"))
+        XCTAssertEqual(report.skippedLines, [2, 3, 4, 5, 6])
+        assertTimes(report.script, [0, 1])
+    }
+
+    // 規則0: 有効なデータ行が無ければ、未知の formatID でも EMPTY_SCRIPT。
+    func testEmptyWinsOverUnknownFormat() throws {
+        for data in [try fixture("empty"), csv("\n  \n"), csv("time,direction,speed\n")] {
+            assertError(data, formatID: "nope", .emptyScript, code: "EMPTY_SCRIPT")
+        }
     }
 }
