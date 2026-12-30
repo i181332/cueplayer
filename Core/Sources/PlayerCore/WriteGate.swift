@@ -36,9 +36,9 @@ public struct WriteGate: Equatable, Sendable {
         // stalled の後は reset まで書込み中のまま。
         guard isWriting, !isStalled else { return .none }
         isWriting = false
-        let next = pending
+        let remembered = pending
         pending = nil
-        guard let next, next != lastSent else { return .none }
+        guard let next = remembered, next != lastSent else { return .none }
         return write(next, now: now)
     }
 
