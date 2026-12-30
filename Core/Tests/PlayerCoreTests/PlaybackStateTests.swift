@@ -131,4 +131,32 @@ final class SyncClockTests: XCTestCase {
     func testScriptTimeCanBeNegative() {
         XCTAssertEqual(SyncClock.scriptTime(playerTime: 0, outputLatency: 0.2, userOffset: 0), -0.2, accuracy: 1e-9)
     }
+
+    // loopDuration が nil なら負のまま。
+    func testNegativeTimeStaysWithoutLoop() {
+        XCTAssertEqual(SyncClock.scriptTime(playerTime: 0.25, outputLatency: 0.5, userOffset: 0, loopDuration: nil),
+                       -0.25, accuracy: 1e-9)
+    }
+
+    // 負で loopDuration があれば足す（遅延でも userOffset でも）。
+    func testNegativeTimeWrapsWithLoop() {
+        XCTAssertEqual(SyncClock.scriptTime(playerTime: 0.25, outputLatency: 0.5, userOffset: 0, loopDuration: 180),
+                       179.75, accuracy: 1e-9)
+        XCTAssertEqual(SyncClock.scriptTime(playerTime: 1, outputLatency: 0, userOffset: -2, loopDuration: 10),
+                       9, accuracy: 1e-9)
+    }
+
+    // 足しても負なら負のまま（1 回だけ足す）。
+    func testStillNegativeAfterAddingLoop() {
+        XCTAssertEqual(SyncClock.scriptTime(playerTime: 0, outputLatency: 5, userOffset: 0, loopDuration: 3),
+                       -2, accuracy: 1e-9)
+    }
+
+    // 0 と正の時は loopDuration があっても足さない。
+    func testNonNegativeTimeIgnoresLoop() {
+        XCTAssertEqual(SyncClock.scriptTime(playerTime: 0.5, outputLatency: 0.5, userOffset: 0, loopDuration: 180),
+                       0, accuracy: 1e-9)
+        XCTAssertEqual(SyncClock.scriptTime(playerTime: 10, outputLatency: 0, userOffset: 0, loopDuration: 3),
+                       10, accuracy: 1e-9)
+    }
 }

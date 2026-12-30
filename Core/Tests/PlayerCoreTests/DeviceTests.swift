@@ -19,17 +19,16 @@ final class DeviceCatalogTests: XCTestCase {
         XCTAssertEqual(profile.serviceUUID.lowercased(), service, file: file, line: line)
         XCTAssertEqual(profile.writeCharacteristicUUID.lowercased(), write, file: file, line: line)
         XCTAssertEqual(profile.keepaliveSeconds, 5, accuracy: 1e-9, file: file, line: line)
+        XCTAssertTrue(profile.writeWithResponse, file: file, line: line)
         for name in names {
             XCTAssertEqual(catalog.profile(advertisedName: name)?.id, id, name, file: file, line: line)
         }
     }
 
-    // 同梱の機器は 3 つ。
-    func testBundledHasThreeProfiles() throws {
-        let catalog = try DeviceCatalog.bundled()
-        XCTAssertEqual(Set(catalog.profiles.map { $0.id }),
-                       ["vorze-cyclone-sa", "vorze-ufo-sa", "vorze-ufo-tw"])
-        XCTAssertEqual(catalog.profiles.count, 3)
+    // 同梱は仕様の 3 機器を含む（機器の追加で壊れないよう、件数は見ない）。
+    func testBundledContainsSpecifiedProfiles() throws {
+        let ids = Set(try DeviceCatalog.bundled().profiles.map { $0.id })
+        XCTAssertTrue(ids.isSuperset(of: ["vorze-cyclone-sa", "vorze-ufo-sa", "vorze-ufo-tw"]), "\(ids)")
     }
 
     // サイクロンSA の定義。
@@ -82,13 +81,29 @@ final class CommandEncoderTests: XCTestCase {
 
     // 作り物の機器 1 件分。仕様に無いため、json の最上位は DeviceProfile の配列と解釈する。
     private func entry(id: String = "test-device", channels: Int = 1,
-                       encoder: String = "vorze.rotate.single", params: String = "{\"deviceByte\":9}") -> String {
-        """
-        {"id":"\(id)","displayName":"Test","advertisedNames":["TEST-\(id)"],
+                       encoder: String = "vorze.rotate.single", params: String = "{\"deviceByte\":9}",
+                       names: [String]? = nil, keepalive: String = "5", response: Bool? = nil) -> String {
+        let nameList = (names ?? ["TEST-\(id)"]).map { "\"\($0)\"" }.joined(separator: ",")
+        let responseField = response.map { ",\"writeWithResponse\":\($0)" } ?? ""
+        return """
+        {"id":"\(id)","displayName":"Test","advertisedNames":[\(nameList)],
          "serviceUUID":"00000000-0000-0000-0000-000000000001",
          "writeCharacteristicUUID":"00000000-0000-0000-0000-000000000002",
-         "channelCount":\(channels),"encoder":"\(encoder)","params":\(params),"keepaliveSeconds":5}
+         "channelCount":\(channels),"encoder":"\(encoder)","params":\(params),"keepaliveSeconds":\(keepalive)\(responseField)}
         """
+    }
+
+    // catalog の検査を通らない定義は、json から直接 DeviceProfile にする。
+    private func rawProfile(_ json: String) throws -> DeviceProfile {
+        try JSONDecoder().decode(DeviceProfile.self, from: Data(json.utf8))
+    }
+
+    private func assertInvalidCatalog(_ entries: [String], _ message: String,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertThrowsError(try makeCatalog(entries), message, file: file, line: line) { error in
+            XCTAssertEqual(error as? DeviceError, .invalidCatalog, message, file: file, line: line)
+            XCTAssertEqual((error as? DeviceError)?.code, "INVALID_CATALOG", message, file: file, line: line)
+        }
     }
 
     private func makeCatalog(_ entries: [String]) throws -> DeviceCatalog {
@@ -170,8 +185,7 @@ final class CommandEncoderTests: XCTestCase {
 
     // 未知の encoder。
     func testUnknownEncoder() throws {
-        let catalog = try makeCatalog([entry(encoder: "none.such")])
-        let profile = try XCTUnwrap(catalog.profile(id: "test-device"))
+        let profile = try rawProfile(entry(encoder: "none.such", response: true))
         assertDeviceError(.unknownEncoder("none.such"), code: "UNKNOWN_ENCODER") {
             _ = try EncoderRegistry.standard.encoder(for: profile)
         }
@@ -180,13 +194,111 @@ final class CommandEncoderTests: XCTestCase {
     // params に deviceByte が無い（single と dual の両方）。
     func testMissingParam() throws {
         for (encoder, channels) in [("vorze.rotate.single", 1), ("vorze.rotate.dual", 2)] {
-            let catalog = try makeCatalog([entry(channels: channels, encoder: encoder, params: "{}")])
-            let profile = try XCTUnwrap(catalog.profile(id: "test-device"))
+            let profile = try rawProfile(entry(channels: channels, encoder: encoder, params: "{}", response: true))
             assertDeviceError(.missingParam("deviceByte"), code: "MISSING_PARAM") {
                 let built = try EncoderRegistry.standard.encoder(for: profile)
                 _ = try built.encode(Array(repeating: rotate(10, true), count: channels))
             }
         }
+    }
+
+    // encoder は自分のチャンネル数を持ち、idle を並べると停止の byte になる。
+    func testEncoderChannelCountAndIdleCommand() throws {
+        let cases: [(String, Int, [UInt8])] = [
+            ("CycSA", 1, [0x01, 0x01, 0x80]),
+            ("UFOSA", 1, [0x02, 0x01, 0x80]),
+            ("UFO-TW", 2, [0x05, 0x80, 0x80]),
+        ]
+        for (name, channels, stopBytes) in cases {
+            let profile = try XCTUnwrap(DeviceCatalog.bundled().profile(advertisedName: name))
+            let encoder = try EncoderRegistry.standard.encoder(for: profile)
+            XCTAssertEqual(encoder.channelCount, channels, name)
+            XCTAssertEqual(encoder.idleCommand, encoder.idleCommand.stopped, name)
+            XCTAssertEqual(try encoder.encode(Array(repeating: encoder.idleCommand, count: channels)),
+                           stopBytes, name)
+        }
+    }
+
+    // 検査の試験の基準になる定義は読める（以下の試験は、ここから 1 点だけ変える）。
+    func testBaselineEntriesAreValid() throws {
+        XCTAssertNoThrow(try makeCatalog([entry()]))
+        XCTAssertNoThrow(try makeCatalog([entry(channels: 2, encoder: "vorze.rotate.dual")]))
+        XCTAssertNoThrow(try makeCatalog([entry(id: "one"), entry(id: "two")]))
+    }
+
+    // encoder の registry を渡して読める。
+    func testCatalogAcceptsEncoderRegistryArgument() throws {
+        let json = Data("[\(entry())]".utf8)
+        let catalog = try DeviceCatalog(json: json, encoders: .standard)
+        XCTAssertNotNil(catalog.profile(id: "test-device"))
+    }
+
+    // writeWithResponse は、無ければ true、書けばその値。
+    func testWriteWithResponse() throws {
+        for (written, expected) in [(nil, true), (true, true), (false, false)] as [(Bool?, Bool)] {
+            let catalog = try makeCatalog([entry(response: written)])
+            let profile = try XCTUnwrap(catalog.profile(id: "test-device"))
+            XCTAssertEqual(profile.writeWithResponse, expected, "\(String(describing: written))")
+        }
+    }
+
+    // 読込の検査: 未知の encoder。
+    func testCatalogRejectsUnknownEncoder() {
+        assertInvalidCatalog([entry(encoder: "none.such")], "unknown encoder")
+    }
+
+    // 読込の検査: params の不足。
+    func testCatalogRejectsMissingParam() {
+        assertInvalidCatalog([entry(params: "{}")], "single")
+        assertInvalidCatalog([entry(channels: 2, encoder: "vorze.rotate.dual", params: "{}")], "dual")
+    }
+
+    // 読込の検査: deviceByte は 1 byte（0...255）。
+    func testCatalogChecksDeviceByteRange() throws {
+        for value in [-1, 256] {
+            assertInvalidCatalog([entry(params: "{\"deviceByte\":\(value)}")], "single \(value)")
+            assertInvalidCatalog([entry(channels: 2, encoder: "vorze.rotate.dual",
+                                        params: "{\"deviceByte\":\(value)}")], "dual \(value)")
+        }
+        for (value, byte) in [(0, 0x00), (255, 0xFF)] as [(Int, UInt8)] {
+            let catalog = try makeCatalog([entry(params: "{\"deviceByte\":\(value)}")])
+            let profile = try XCTUnwrap(catalog.profile(id: "test-device"))
+            XCTAssertEqual(try EncoderRegistry.standard.encoder(for: profile).encode([rotate(0, false)]),
+                           [byte, 0x01, 0x80], "\(value)")
+        }
+    }
+
+    // 読込の検査: channelCount が encoder と違う。
+    func testCatalogRejectsChannelCountMismatch() {
+        for channels in [0, 2] {
+            assertInvalidCatalog([entry(channels: channels)], "single \(channels)")
+        }
+        for channels in [1, 3] {
+            assertInvalidCatalog([entry(channels: channels, encoder: "vorze.rotate.dual")], "dual \(channels)")
+        }
+    }
+
+    // 読込の検査: keepaliveSeconds は 0 より大きい。
+    func testCatalogChecksKeepalive() throws {
+        assertInvalidCatalog([entry(keepalive: "0")], "zero")
+        assertInvalidCatalog([entry(keepalive: "-1")], "negative")
+        XCTAssertNoThrow(try makeCatalog([entry(keepalive: "0.001")]))
+    }
+
+    // 読込の検査: advertisedNames が空。
+    func testCatalogRejectsEmptyAdvertisedNames() {
+        assertInvalidCatalog([entry(names: [])], "empty names")
+    }
+
+    // 読込の検査: id の重複（名前が違っても）。
+    func testCatalogRejectsDuplicateID() {
+        assertInvalidCatalog([entry(names: ["TEST-A"]), entry(names: ["TEST-B"])], "duplicate id")
+    }
+
+    // 読込の検査: 1 件でも誤りがあれば全体が失敗。
+    func testOneBadEntryRejectsWholeCatalog() {
+        assertInvalidCatalog([entry(id: "good"), entry(id: "bad", keepalive: "0")], "bad is last")
+        assertInvalidCatalog([entry(id: "bad", encoder: "none.such"), entry(id: "good")], "bad is first")
     }
 
     // UNSUPPORTED_COMMAND は起こせる命令がまだ無いのでコードだけ確かめる。
